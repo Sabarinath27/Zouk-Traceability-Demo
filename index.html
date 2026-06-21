@@ -152,11 +152,15 @@
     <div id="register-scan-step">
       <div class="card center">
         <p class="hint" style="margin-bottom:12px;">Scan the QR code on the laptop screen, or enter it manually below.</p>
-        <video id="register-video" autoplay playsinline style="display:none;"></video>
+        <video id="register-video" autoplay playsinline muted style="display:none;"></video>
+        <p class="hint" id="register-scan-status" style="display:none;font-weight:600;color:var(--ink);"></p>
         <button class="primary" id="register-start-scan-btn">Start camera scan</button>
-        <label>Or enter code manually</label>
-        <input type="text" id="register-manual-code" placeholder="e.g. ZK-7f3a9c2e">
-        <button class="secondary" id="register-manual-btn">Continue</button>
+        <button class="secondary" id="register-cancel-scan-btn" style="display:none;">Cancel scan</button>
+        <div id="register-manual-block">
+          <label>Or enter code manually</label>
+          <input type="text" id="register-manual-code" placeholder="e.g. ZK-7f3a9c2e">
+          <button class="secondary" id="register-manual-btn">Continue</button>
+        </div>
       </div>
     </div>
 
@@ -189,11 +193,15 @@
     <div id="lookup-scan-step">
       <div class="card center">
         <p class="hint" style="margin-bottom:12px;">Scan a bag's QR code, or enter it manually.</p>
-        <video id="lookup-video" autoplay playsinline style="display:none;"></video>
+        <video id="lookup-video" autoplay playsinline muted style="display:none;"></video>
+        <p class="hint" id="lookup-scan-status" style="display:none;font-weight:600;color:var(--ink);"></p>
         <button class="primary" id="lookup-start-scan-btn">Start camera scan</button>
-        <label>Or enter code manually</label>
-        <input type="text" id="lookup-manual-code" placeholder="e.g. ZK-7f3a9c2e">
-        <button class="secondary" id="lookup-manual-btn">Look up</button>
+        <button class="secondary" id="lookup-cancel-scan-btn" style="display:none;">Cancel scan</button>
+        <div id="lookup-manual-block">
+          <label>Or enter code manually</label>
+          <input type="text" id="lookup-manual-code" placeholder="e.g. ZK-7f3a9c2e">
+          <button class="secondary" id="lookup-manual-btn">Look up</button>
+        </div>
       </div>
     </div>
 
@@ -296,6 +304,16 @@ generateNewCode();
 // ---------- Camera scanning helper ----------
 let activeStream = null;
 let scanLoopId = null;
+let scanAttempts = 0;
+
+function setScanUI(prefix, scanning) {
+  document.getElementById(prefix + '-start-scan-btn').style.display = scanning ? 'none' : 'block';
+  document.getElementById(prefix + '-cancel-scan-btn').style.display = scanning ? 'block' : 'none';
+  document.getElementById(prefix + '-manual-block').style.display = scanning ? 'none' : 'block';
+  const status = document.getElementById(prefix + '-scan-status');
+  status.style.display = scanning ? 'block' : 'none';
+  if (!scanning) status.textContent = '';
+}
 
 function stopAllCameras() {
   if (scanLoopId) cancelAnimationFrame(scanLoopId);
@@ -306,35 +324,59 @@ function stopAllCameras() {
   }
   document.getElementById('register-video').style.display = 'none';
   document.getElementById('lookup-video').style.display = 'none';
+  setScanUI('register', false);
+  setScanUI('lookup', false);
 }
 
-async function startScan(videoEl, onDetected) {
+async function startScan(prefix, videoEl, onDetected) {
   stopAllCameras();
+  setScanUI(prefix, true);
+  const status = document.getElementById(prefix + '-scan-status');
+  status.textContent = 'Requesting camera access...';
+
   try {
     activeStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
   } catch (e) {
-    alert('Could not access camera. You can use the manual entry box instead.');
+    status.textContent = 'Camera error: ' + e.message;
+    setTimeout(() => stopAllCameras(), 2500);
     return;
   }
+
   videoEl.srcObject = activeStream;
   videoEl.style.display = 'block';
-  await videoEl.play();
+  try {
+    await videoEl.play();
+  } catch (e) {
+    status.textContent = 'Could not start video: ' + e.message;
+    return;
+  }
 
   const canvas = document.createElement('canvas');
-  const ctx = canvas.getContext('2d');
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  scanAttempts = 0;
+  status.textContent = 'Scanning... point camera at the QR code';
 
   function tick() {
-    if (videoEl.readyState === videoEl.HAVE_ENOUGH_DATA) {
-      canvas.width = videoEl.videoWidth;
-      canvas.height = videoEl.videoHeight;
-      ctx.drawImage(videoEl, 0, 0, canvas.width, canvas.height);
-      const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-      const result = jsQR(imageData.data, imageData.width, imageData.height);
-      if (result && result.data) {
-        stopAllCameras();
-        onDetected(result.data);
-        return;
+    if (!activeStream) return; // stopped
+    try {
+      if (videoEl.readyState === videoEl.HAVE_ENOUGH_DATA && videoEl.videoWidth > 0) {
+        canvas.width = videoEl.videoWidth;
+        canvas.height = videoEl.videoHeight;
+        ctx.drawImage(videoEl, 0, 0, canvas.width, canvas.height);
+        const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+        const result = jsQR(imageData.data, imageData.width, imageData.height, { inversionAttempts: 'attemptBoth' });
+        scanAttempts++;
+        if (result && result.data) {
+          status.textContent = 'Code detected: ' + result.data;
+          stopAllCameras();
+          onDetected(result.data);
+          return;
+        }
       }
+    } catch (e) {
+      status.textContent = 'Scan error: ' + e.message;
+      stopAllCameras();
+      return;
     }
     scanLoopId = requestAnimationFrame(tick);
   }
@@ -363,8 +405,9 @@ function goToRegisterFormStep(code) {
 }
 
 document.getElementById('register-start-scan-btn').onclick = () => {
-  startScan(document.getElementById('register-video'), (code) => goToRegisterFormStep(code));
+  startScan('register', document.getElementById('register-video'), (code) => goToRegisterFormStep(code));
 };
+document.getElementById('register-cancel-scan-btn').onclick = stopAllCameras;
 document.getElementById('register-manual-btn').onclick = () => {
   const code = document.getElementById('register-manual-code').value.trim();
   if (!code) { alert('Enter a code first.'); return; }
@@ -428,8 +471,9 @@ async function performLookup(code) {
 }
 
 document.getElementById('lookup-start-scan-btn').onclick = () => {
-  startScan(document.getElementById('lookup-video'), (code) => performLookup(code));
+  startScan('lookup', document.getElementById('lookup-video'), (code) => performLookup(code));
 };
+document.getElementById('lookup-cancel-scan-btn').onclick = stopAllCameras;
 document.getElementById('lookup-manual-btn').onclick = () => {
   const code = document.getElementById('lookup-manual-code').value.trim();
   if (!code) { alert('Enter a code first.'); return; }
