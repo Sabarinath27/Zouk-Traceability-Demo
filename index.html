@@ -337,17 +337,35 @@ async function startScan(prefix, videoEl, onDetected) {
   try {
     activeStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
   } catch (e) {
-    status.textContent = 'Camera error: ' + e.message;
-    setTimeout(() => stopAllCameras(), 2500);
+    status.textContent = 'Camera error: ' + e.name + ' - ' + e.message;
+    document.getElementById(prefix + '-start-scan-btn').style.display = 'block';
+    document.getElementById(prefix + '-cancel-scan-btn').style.display = 'none';
+    document.getElementById(prefix + '-manual-block').style.display = 'block';
     return;
   }
+
+  // Watch for the track ending unexpectedly (camera taken by another tab/app, etc.)
+  activeStream.getVideoTracks().forEach(track => {
+    track.onended = () => {
+      status.textContent = 'Camera stopped unexpectedly (track ended). Try again, or close other tabs/apps using the camera.';
+      document.getElementById(prefix + '-start-scan-btn').style.display = 'block';
+      document.getElementById(prefix + '-cancel-scan-btn').style.display = 'none';
+      document.getElementById(prefix + '-manual-block').style.display = 'block';
+      videoEl.style.display = 'none';
+      if (scanLoopId) cancelAnimationFrame(scanLoopId);
+      scanLoopId = null;
+    };
+  });
 
   videoEl.srcObject = activeStream;
   videoEl.style.display = 'block';
   try {
     await videoEl.play();
   } catch (e) {
-    status.textContent = 'Could not start video: ' + e.message;
+    status.textContent = 'Could not start video: ' + e.name + ' - ' + e.message;
+    document.getElementById(prefix + '-start-scan-btn').style.display = 'block';
+    document.getElementById(prefix + '-cancel-scan-btn').style.display = 'none';
+    document.getElementById(prefix + '-manual-block').style.display = 'block';
     return;
   }
 
@@ -366,6 +384,9 @@ async function startScan(prefix, videoEl, onDetected) {
         const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
         const result = jsQR(imageData.data, imageData.width, imageData.height, { inversionAttempts: 'attemptBoth' });
         scanAttempts++;
+        if (scanAttempts % 30 === 0) {
+          status.textContent = 'Scanning... (' + scanAttempts + ' frames checked, ' + videoEl.videoWidth + 'x' + videoEl.videoHeight + ')';
+        }
         if (result && result.data) {
           status.textContent = 'Code detected: ' + result.data;
           stopAllCameras();
@@ -374,8 +395,10 @@ async function startScan(prefix, videoEl, onDetected) {
         }
       }
     } catch (e) {
-      status.textContent = 'Scan error: ' + e.message;
-      stopAllCameras();
+      status.textContent = 'Scan error: ' + e.name + ' - ' + e.message;
+      document.getElementById(prefix + '-start-scan-btn').style.display = 'block';
+      document.getElementById(prefix + '-cancel-scan-btn').style.display = 'none';
+      document.getElementById(prefix + '-manual-block').style.display = 'block';
       return;
     }
     scanLoopId = requestAnimationFrame(tick);
