@@ -1,0 +1,443 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Zouk Traceability Demo</title>
+<style>
+  :root {
+    --ink: #1a1a1a;
+    --ink-soft: #555;
+    --line: #e2e2e2;
+    --bg: #fafafa;
+    --card: #ffffff;
+    --accent: #1a1a1a;
+    --good: #1e7e34;
+    --bad: #b3261e;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    background: var(--bg);
+    color: var(--ink);
+  }
+  #app {
+    max-width: 480px;
+    margin: 0 auto;
+    padding: 20px 16px 60px;
+  }
+  h1 {
+    font-size: 18px;
+    font-weight: 600;
+    margin: 4px 0 18px;
+    text-align: center;
+  }
+  #nav {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 20px;
+    border-bottom: 1px solid var(--line);
+    padding-bottom: 12px;
+  }
+  #nav button {
+    flex: 1;
+    padding: 10px 6px;
+    border: 1px solid var(--line);
+    background: var(--card);
+    border-radius: 8px;
+    font-size: 13px;
+    cursor: pointer;
+    color: var(--ink-soft);
+  }
+  #nav button.active {
+    background: var(--ink);
+    color: #fff;
+    border-color: var(--ink);
+  }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 18px;
+    margin-bottom: 14px;
+  }
+  .center { text-align: center; }
+  .hint { font-size: 12.5px; color: var(--ink-soft); margin: 6px 0 0; }
+  label {
+    display: block;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--ink-soft);
+    margin: 12px 0 4px;
+  }
+  input[type=text], input[type=date] {
+    width: 100%;
+    padding: 10px 12px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    font-size: 14px;
+    font-family: inherit;
+  }
+  button.primary, button.secondary {
+    width: 100%;
+    padding: 12px;
+    border-radius: 8px;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    margin-top: 14px;
+    border: 1px solid var(--ink);
+  }
+  button.primary { background: var(--ink); color: #fff; }
+  button.secondary { background: #fff; color: var(--ink); }
+  button:disabled { opacity: 0.5; cursor: default; }
+  #qr-display {
+    background: #fff;
+    padding: 16px;
+    border-radius: 8px;
+    display: inline-block;
+  }
+  #code-text {
+    font-family: monospace;
+    font-size: 13px;
+    color: var(--ink-soft);
+    margin-top: 10px;
+    word-break: break-all;
+  }
+  video { width: 100%; border-radius: 8px; background: #000; }
+  table.result { width: 100%; border-collapse: collapse; font-size: 14px; }
+  table.result td { padding: 8px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+  table.result td:first-child { color: var(--ink-soft); width: 40%; }
+  .icon-ok { color: var(--good); font-size: 24px; }
+  .icon-muted { font-size: 40px; color: #bbb; text-align: center; }
+  .badge { display: inline-block; padding: 2px 8px; border-radius: 100px; font-size: 11px; font-weight: 600; }
+  .badge.live { background: #e8f5e9; color: var(--good); }
+  .badge.off { background: #fdecea; color: var(--bad); }
+  #config-warning {
+    display: none;
+    background: #fdecea;
+    color: var(--bad);
+    border: 1px solid #f5c2c0;
+    border-radius: 8px;
+    padding: 10px 12px;
+    font-size: 12.5px;
+    margin-bottom: 14px;
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <h1>Zouk Bag Traceability Demo</h1>
+  <div id="config-warning">Firebase is not configured. Records will not be saved.</div>
+
+  <div id="nav">
+    <button id="nav-generate" class="active">Show code</button>
+    <button id="nav-register">Register</button>
+    <button id="nav-lookup">Look up</button>
+  </div>
+
+  <!-- SHOW CODE VIEW -->
+  <div id="view-generate">
+    <div class="card center">
+      <p class="hint" style="margin-bottom:14px;">This represents one bag's QR label. Display this screen on your laptop and scan it from your phone.</p>
+      <div id="qr-display"></div>
+      <div id="code-text"></div>
+      <button class="secondary" id="generate-new-btn">Generate new code</button>
+    </div>
+  </div>
+
+  <!-- REGISTER VIEW -->
+  <div id="view-register" style="display:none;">
+    <div id="register-scan-step">
+      <div class="card center">
+        <p class="hint" style="margin-bottom:12px;">Scan the QR code on the laptop screen, or enter it manually below.</p>
+        <video id="register-video" autoplay playsinline style="display:none;"></video>
+        <button class="primary" id="register-start-scan-btn">Start camera scan</button>
+        <label>Or enter code manually</label>
+        <input type="text" id="register-manual-code" placeholder="e.g. ZK-7f3a9c2e">
+        <button class="secondary" id="register-manual-btn">Continue</button>
+      </div>
+    </div>
+
+    <div id="register-form-step" style="display:none;">
+      <div class="card">
+        <p class="hint" style="margin-bottom:0;">Code: <span id="register-code-display" style="font-family:monospace;"></span></p>
+        <label>Vendor</label>
+        <input type="text" id="reg-vendor" placeholder="e.g. Vendor A">
+        <label>SKU / product</label>
+        <input type="text" id="reg-sku" placeholder="e.g. TOTE-BLK-001">
+        <label>Production date</label>
+        <input type="date" id="reg-date">
+        <label>Batch number</label>
+        <input type="text" id="reg-batch" placeholder="e.g. B-204">
+        <button class="primary" id="register-save-btn">Save record</button>
+        <button class="secondary" id="register-cancel-btn">Cancel</button>
+      </div>
+    </div>
+
+    <div id="register-success-step" class="card center" style="display:none;">
+      <div class="icon-ok">&#10003;</div>
+      <p style="font-weight:600;margin:8px 0 4px;">Record saved</p>
+      <p class="hint" id="register-success-code"></p>
+      <button class="primary" id="register-another-btn">Register another bag</button>
+    </div>
+  </div>
+
+  <!-- LOOK UP VIEW -->
+  <div id="view-lookup" style="display:none;">
+    <div id="lookup-scan-step">
+      <div class="card center">
+        <p class="hint" style="margin-bottom:12px;">Scan a bag's QR code, or enter it manually.</p>
+        <video id="lookup-video" autoplay playsinline style="display:none;"></video>
+        <button class="primary" id="lookup-start-scan-btn">Start camera scan</button>
+        <label>Or enter code manually</label>
+        <input type="text" id="lookup-manual-code" placeholder="e.g. ZK-7f3a9c2e">
+        <button class="secondary" id="lookup-manual-btn">Look up</button>
+      </div>
+    </div>
+
+    <div id="lookup-result-found" style="display:none;">
+      <div class="card">
+        <div style="display:flex;align-items:center;gap:10px;margin-bottom:14px;">
+          <div class="icon-ok" style="font-size:22px;">&#10003;</div>
+          <div>
+            <p style="font-weight:600;margin:0;font-size:15px;">Record found</p>
+            <p style="font-family:monospace;font-size:12px;color:var(--ink-soft);margin:0;" id="lookup-code-display"></p>
+          </div>
+        </div>
+        <table class="result">
+          <tr><td>Vendor</td><td id="lookup-vendor"></td></tr>
+          <tr><td>SKU / product</td><td id="lookup-sku"></td></tr>
+          <tr><td>Production date</td><td id="lookup-date"></td></tr>
+          <tr><td>Batch number</td><td id="lookup-batch"></td></tr>
+          <tr><td>Registered at</td><td id="lookup-registered"></td></tr>
+        </table>
+      </div>
+      <button class="primary" id="lookup-scan-another-btn">Scan another bag</button>
+    </div>
+
+    <div id="lookup-result-notfound" class="card center" style="display:none;">
+      <div class="icon-muted">?</div>
+      <p style="font-weight:600;margin:10px 0 4px;">No record for this code</p>
+      <p class="hint">This bag has not been registered yet. Try the Register tab first.</p>
+      <button class="primary" id="lookup-try-again-btn">Try another code</button>
+    </div>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jsqr/1.4.0/jsQR.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { getDatabase, ref, set, get } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+
+const firebaseConfig = {
+  apiKey: "AIzaSyAmxPFcQVQ7MFTphn2zFao_WIu2n7Uvjh8",
+  databaseURL: "https://zouk-traceability-demo-default-rtdb.asia-southeast1.firebasedatabase.app",
+  projectId: "zouk-traceability-demo"
+};
+
+let db = null;
+let configOk = true;
+try {
+  const fbApp = initializeApp(firebaseConfig);
+  db = getDatabase(fbApp);
+} catch (e) {
+  configOk = false;
+}
+if (!configOk) document.getElementById('config-warning').style.display = 'block';
+
+async function dbSet(code, record) {
+  if (!db) throw new Error("Firebase not configured");
+  await set(ref(db, 'bags/' + code), record);
+}
+async function dbGet(code) {
+  if (!db) return null;
+  const snap = await get(ref(db, 'bags/' + code));
+  return snap.exists() ? snap.val() : null;
+}
+
+// ---------- Navigation ----------
+const views = ['generate', 'register', 'lookup'];
+function showView(name) {
+  views.forEach(v => {
+    document.getElementById('view-' + v).style.display = (v === name) ? 'block' : 'none';
+    document.getElementById('nav-' + v).classList.toggle('active', v === name);
+  });
+  stopAllCameras();
+  if (name === 'generate' && !currentCode) generateNewCode();
+}
+document.getElementById('nav-generate').onclick = () => showView('generate');
+document.getElementById('nav-register').onclick = () => showView('register');
+document.getElementById('nav-lookup').onclick = () => showView('lookup');
+
+// ---------- Show code view ----------
+let currentCode = null;
+function randomCode() {
+  return 'ZK-' + Math.random().toString(16).slice(2, 10);
+}
+function generateNewCode() {
+  currentCode = randomCode();
+  document.getElementById('qr-display').innerHTML = '';
+  new QRCode(document.getElementById('qr-display'), {
+    text: currentCode,
+    width: 220,
+    height: 220,
+    colorDark: "#000000",
+    colorLight: "#ffffff"
+  });
+  document.getElementById('code-text').textContent = currentCode;
+}
+document.getElementById('generate-new-btn').onclick = generateNewCode;
+generateNewCode();
+
+// ---------- Camera scanning helper ----------
+let activeStream = null;
+let scanLoopId = null;
+
+function stopAllCameras() {
+  if (scanLoopId) cancelAnimationFrame(scanLoopId);
+  scanLoopId = null;
+  if (activeStream) {
+    activeStream.getTracks().forEach(t => t.stop());
+    activeStream = null;
+  }
+  document.getElementById('register-video').style.display = 'none';
+  document.getElementById('lookup-video').style.display = 'none';
+}
+
+async function startScan(videoEl, onDetected) {
+  stopAllCameras();
+  try {
+    activeStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+  } catch (e) {
+    alert('Could not access camera. You can use the manual entry box instead.');
+    return;
+  }
+  videoEl.srcObject = activeStream;
+  videoEl.style.display = 'block';
+  await videoEl.play();
+
+  const canvas = document.createElement('canvas');
+  const ctx = canvas.getContext('2d');
+
+  function tick() {
+    if (videoEl.readyState === videoEl.HAVE_ENOUGH_DATA) {
+      canvas.width = videoEl.videoWidth;
+      canvas.height = videoEl.videoHeight;
+      ctx.drawImage(videoEl, 0, 0, canvas.width, canvas.height);
+      const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      const result = jsQR(imageData.data, imageData.width, imageData.height);
+      if (result && result.data) {
+        stopAllCameras();
+        onDetected(result.data);
+        return;
+      }
+    }
+    scanLoopId = requestAnimationFrame(tick);
+  }
+  scanLoopId = requestAnimationFrame(tick);
+}
+
+// ---------- Register view ----------
+let registerCode = null;
+
+function goToRegisterScanStep() {
+  document.getElementById('register-scan-step').style.display = 'block';
+  document.getElementById('register-form-step').style.display = 'none';
+  document.getElementById('register-success-step').style.display = 'none';
+  document.getElementById('register-manual-code').value = '';
+}
+function goToRegisterFormStep(code) {
+  registerCode = code;
+  document.getElementById('register-scan-step').style.display = 'none';
+  document.getElementById('register-form-step').style.display = 'block';
+  document.getElementById('register-success-step').style.display = 'none';
+  document.getElementById('register-code-display').textContent = code;
+  document.getElementById('reg-vendor').value = '';
+  document.getElementById('reg-sku').value = '';
+  document.getElementById('reg-date').value = '';
+  document.getElementById('reg-batch').value = '';
+}
+
+document.getElementById('register-start-scan-btn').onclick = () => {
+  startScan(document.getElementById('register-video'), (code) => goToRegisterFormStep(code));
+};
+document.getElementById('register-manual-btn').onclick = () => {
+  const code = document.getElementById('register-manual-code').value.trim();
+  if (!code) { alert('Enter a code first.'); return; }
+  goToRegisterFormStep(code);
+};
+document.getElementById('register-cancel-btn').onclick = goToRegisterScanStep;
+document.getElementById('register-another-btn').onclick = goToRegisterScanStep;
+
+document.getElementById('register-save-btn').onclick = async () => {
+  const record = {
+    vendor: document.getElementById('reg-vendor').value.trim(),
+    sku: document.getElementById('reg-sku').value.trim(),
+    date: document.getElementById('reg-date').value,
+    batch: document.getElementById('reg-batch').value.trim(),
+    registeredAt: new Date().toLocaleString()
+  };
+  if (!record.vendor || !record.sku || !record.date || !record.batch) {
+    alert('Please fill in all fields.');
+    return;
+  }
+  const btn = document.getElementById('register-save-btn');
+  btn.disabled = true;
+  btn.textContent = 'Saving...';
+  try {
+    await dbSet(registerCode, record);
+    document.getElementById('register-form-step').style.display = 'none';
+    document.getElementById('register-success-step').style.display = 'block';
+    document.getElementById('register-success-code').textContent = registerCode;
+  } catch (e) {
+    alert('Could not save. Check your internet connection and try again.');
+  }
+  btn.disabled = false;
+  btn.textContent = 'Save record';
+};
+
+// ---------- Look up view ----------
+function goToLookupScanStep() {
+  document.getElementById('lookup-scan-step').style.display = 'block';
+  document.getElementById('lookup-result-found').style.display = 'none';
+  document.getElementById('lookup-result-notfound').style.display = 'none';
+  document.getElementById('lookup-manual-code').value = '';
+}
+
+async function performLookup(code) {
+  const record = await dbGet(code);
+  if (record) {
+    document.getElementById('lookup-scan-step').style.display = 'none';
+    document.getElementById('lookup-result-notfound').style.display = 'none';
+    document.getElementById('lookup-result-found').style.display = 'block';
+    document.getElementById('lookup-code-display').textContent = code;
+    document.getElementById('lookup-vendor').textContent = record.vendor || '-';
+    document.getElementById('lookup-sku').textContent = record.sku || '-';
+    document.getElementById('lookup-date').textContent = record.date || '-';
+    document.getElementById('lookup-batch').textContent = record.batch || '-';
+    document.getElementById('lookup-registered').textContent = record.registeredAt || '-';
+  } else {
+    document.getElementById('lookup-scan-step').style.display = 'none';
+    document.getElementById('lookup-result-found').style.display = 'none';
+    document.getElementById('lookup-result-notfound').style.display = 'block';
+  }
+}
+
+document.getElementById('lookup-start-scan-btn').onclick = () => {
+  startScan(document.getElementById('lookup-video'), (code) => performLookup(code));
+};
+document.getElementById('lookup-manual-btn').onclick = () => {
+  const code = document.getElementById('lookup-manual-code').value.trim();
+  if (!code) { alert('Enter a code first.'); return; }
+  performLookup(code);
+};
+document.getElementById('lookup-scan-another-btn').onclick = goToLookupScanStep;
+document.getElementById('lookup-try-again-btn').onclick = goToLookupScanStep;
+
+</script>
+</body>
+</html>
